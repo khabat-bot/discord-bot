@@ -190,3 +190,53 @@ with a normal user agent returns 403. Two things that do work:
 
 To swap the GIF, change the one constant and redeploy (remembering all four
 bindings). Keep the file under 8 MB or Discord won't load it.
+
+---
+
+## AI: /ask
+
+`/ask prompt:<question>` answers with `@cf/zai-org/glm-4.7-flash` through the
+Workers AI binding (`env.AI`). No API key, no card — it runs on the same
+Cloudflare account. Free plan: 10,000 Neurons/day, roughly 1,000 short answers.
+
+### Two things that will bite you
+
+**1. Discord's 3-second deadline.** An LLM takes longer, so `/ask` answers
+immediately with `{"type": 5}` (deferred — Discord shows "thinking…") and does
+the work in `ctx.waitUntil()`, then edits the original message:
+
+```
+PATCH /webhooks/{DISCORD_APP_ID}/{interaction.token}/messages/@original
+```
+
+A plain `type: 4` response here always produces "didn't respond in time".
+
+**2. glm-4.7-flash is a reasoning model.** It returns OpenAI-shaped output
+(`choices[0].message.content`), not `{response}`. With a small `max_tokens` it
+spends the entire budget on `reasoning_content` and returns `content: null`.
+Keep `max_tokens` at 1000 and fall back to `reasoning_content` if content is
+empty. Verified live: ~2.9 s, ~9.8 Neurons per answer.
+
+### Models
+
+Free plan, working: `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it`,
+`@cf/nvidia/nemotron-3-120b-a12b`.
+Paid-only since July 2026 (403 on free): `@cf/moonshotai/kimi-k2.6`,
+`kimi-k2.7-code`, `@cf/zai-org/glm-5.2`.
+
+Diagnostics: `GET /api/ai-check?key=REGISTER_KEY` runs a real inference and
+returns latency, Neuron cost and the raw response.
+
+### Deploying: use the token from the environment
+
+Uploading with a literal/placeholder token in the `Authorization` header fails
+with `9106 Authentication failed (status: 400)`, which looks like flakiness but
+is not. Always expand the real variable:
+
+```bash
+-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+```
+
+The API replaces the whole binding list on every upload, so all five must be
+sent: `DISCORD_PUBLIC_KEY`, `DISCORD_APP_ID`, `DISCORD_BOT_TOKEN`,
+`REGISTER_KEY`, and `{"type":"ai","name":"AI"}`.

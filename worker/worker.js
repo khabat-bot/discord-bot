@@ -91,6 +91,58 @@ async function discordRest(env, method, path, payload) {
   return { status: res.status, body: text };
 }
 
+/* ---------- AI (/ask) ---------- */
+
+const AI_MODEL = '@cf/zai-org/glm-4.7-flash';
+
+// Finish a deferred interaction: edit the original "thinking..." message.
+async function editOriginal(env, token, content) {
+  const res = await fetch(
+    `https://discord.com/api/v10/webhooks/${env.DISCORD_APP_ID}/${token}/messages/@original`,
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content }),
+    }
+  );
+  return res.status;
+}
+
+async function answerWithAI(env, interaction) {
+  const token = interaction.token;
+  const opt = (interaction.data.options || []).find((o) => o.name === 'prompt');
+  const prompt = String(opt?.value ?? '').slice(0, 1000).trim();
+  if (!prompt) return editOriginal(env, token, 'Ask me something first.');
+
+  if (!env.AI) {
+    return editOriginal(env, token, 'AI binding is missing on this deploy.');
+  }
+
+  try {
+    const r = await env.AI.run(AI_MODEL, {
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are brooskie, a Discord bot. Answer in under 120 words, plainly, no preamble. Skip heavy markdown.',
+        },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: 1000,
+      temperature: 0.7,
+    });
+    // glm-4.7-flash is a reasoning model: it answers in OpenAI shape, and if the
+    // token budget runs out mid-reasoning, content comes back null.
+    const msg = r?.choices?.[0]?.message ?? {};
+    let text = msg.content ?? r?.response ?? r?.result?.response ?? '';
+    if (!text && msg.reasoning_content) text = String(msg.reasoning_content).trim();
+    const out = String(text).trim().slice(0, 1900) || 'The model returned an empty reply.';
+    await editOriginal(env, token, out);
+  } catch (e) {
+    await editOriginal(env, token, 'AI call failed: ' + String(e?.message || e).slice(0, 200));
+  }
+}
+
 /* ---------- slash commands ---------- */
 
 const COMMANDS = [
@@ -119,6 +171,13 @@ const COMMANDS = [
   },
   { name: '67', description: 'sonion 👶🧅' },
   { name: 'private', description: 'Private property' },
+  {
+    name: 'ask',
+    description: 'Ask the AI a question',
+    options: [
+      { name: 'prompt', description: 'What do you want to ask?', type: 3, required: true },
+    ],
+  },
 ];
 
 // The /private GIF, hosted on klipy's CDN. Discord renders this inside an embed.
@@ -215,12 +274,31 @@ async function handleCommand(env, interaction) {
 /* ---------- entrypoint ---------- */
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // For you, not for Discord.
     if (url.pathname === '/api/health') {
       return json({ ok: true, time: new Date().toISOString() });
+    }
+
+    // Live check that the AI binding works. Key-protected.
+    if (url.pathname === '/api/ai-check') {
+      if (!env.REGISTER_KEY || url.searchParams.get('key') !== env.REGISTER_KEY) {
+        return json({ error: 'bad key' }, 403);
+      }
+      if (!env.AI) return json({ ai: false, error: 'no AI binding on this deploy' }, 500);
+      const t0 = Date.now();
+      try {
+        const q = url.searchParams.get('q') || 'Reply with just: OK';
+        const r = await env.AI.run(AI_MODEL, {
+          messages: [{ role: 'user', content: q }],
+          max_tokens: 1000,
+        });
+        return json({ ai: true, ms: Date.now() - t0, raw: r });
+      } catch (e) {
+        return json({ ai: false, ms: Date.now() - t0, error: String(e?.message || e) }, 500);
+      }
     }
 
     // One-time command registration: /register?key=YOUR_REGISTER_KEY
@@ -254,6 +332,13 @@ export default {
     if (interaction.type === 1) return json({ type: 1 });
 
     if (interaction.type === 2) {
+      // /ask defers: Discord allows only 3s, an LLM can take longer.
+      if (interaction.data && interaction.data.name === 'ask') {
+        const work = answerWithAI(env, interaction);
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+        else await work;
+        return json({ type: 5 });
+      }
       return json(await handleCommand(env, interaction));
     }
 

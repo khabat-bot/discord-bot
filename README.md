@@ -21,6 +21,7 @@ few milliseconds per command and sleeps. Free plan, no card.
 | `/serverinfo` | Server name, member count, creation date |
 | `/greet name:kawar` | Hello, kawar! |
 | `/67` | son 😭🥀🥀 |
+| `/ask` | Ask the AI a question (Workers AI, glm-4.7-flash) |
 | `/private` | "this aint no state property, this private property" + GIF |
 
 Commands are registered **globally**, so Discord can take up to an hour to show
