@@ -93,7 +93,10 @@ async function discordRest(env, method, path, payload) {
 
 /* ---------- AI (/ask) ---------- */
 
-const AI_MODEL = '@cf/zai-org/glm-4.7-flash';
+// Benchmarked live on this account: 1.6-1.9s, complete answers, never empty.
+// glm-4.7-flash and gemma-4-26b-a4b-it are reasoning models and sometimes burn
+// the whole token budget on reasoning and return null content (up to 17s).
+const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 // Finish a deferred interaction: edit the original "thinking..." message.
 async function editOriginal(env, token, content) {
@@ -291,9 +294,11 @@ export default {
       const t0 = Date.now();
       try {
         const q = url.searchParams.get('q') || 'Reply with just: OK';
-        const r = await env.AI.run(AI_MODEL, {
+        const m = url.searchParams.get('model');
+        const model = m && m.startsWith('@cf/') ? m : AI_MODEL;
+        const r = await env.AI.run(model, {
           messages: [{ role: 'user', content: q }],
-          max_tokens: 1000,
+          max_tokens: Number(url.searchParams.get('max') || 600),
         });
         return json({ ai: true, ms: Date.now() - t0, raw: r });
       } catch (e) {

@@ -195,7 +195,7 @@ bindings). Keep the file under 8 MB or Discord won't load it.
 
 ## AI: /ask
 
-`/ask prompt:<question>` answers with `@cf/zai-org/glm-4.7-flash` through the
+`/ask prompt:<question>` answers with `@cf/meta/llama-3.3-70b-instruct-fp8-fast` through the
 Workers AI binding (`env.AI`). No API key, no card — it runs on the same
 Cloudflare account. Free plan: 10,000 Neurons/day, roughly 1,000 short answers.
 
@@ -217,10 +217,23 @@ spends the entire budget on `reasoning_content` and returns `content: null`.
 Keep `max_tokens` at 1000 and fall back to `reasoning_content` if content is
 empty. Verified live: ~2.9 s, ~9.8 Neurons per answer.
 
-### Models
+### Model choice (benchmarked on this account, 2026-12-12)
 
-Free plan, working: `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it`,
-`@cf/nvidia/nemotron-3-120b-a12b`.
+| Model | Latency | Result |
+|---|---|---|
+| `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | **0.6-1.9 s** | complete answers every run — **in use** |
+| `@cf/google/gemma-4-26b-a4b-it` | 2.8-11 s | empty reply ~half the time |
+| `@cf/zai-org/glm-4.7-flash` | 2.9-17.7 s | empty reply ~1 in 3 |
+| `@cf/meta/llama-3.1-8b-instruct-fp8` | — | **deprecated** (5028) |
+| `@cf/nvidia/nemotron-3-120b-a12b` | — | **deprecated** (5028) |
+
+Lesson: Cloudflare's "available on free plan" list includes retired models, and
+the bigger reasoning models look attractive but intermittently return nothing.
+Always benchmark before trusting a model name from the docs.
+
+Cost: 1.8-8.7 Neurons per answer, so the 10,000/day free allowance is roughly
+1,000-2,000 answers a day.
+
 Paid-only since July 2026 (403 on free): `@cf/moonshotai/kimi-k2.6`,
 `kimi-k2.7-code`, `@cf/zai-org/glm-5.2`.
 
