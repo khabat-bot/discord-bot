@@ -1,0 +1,13 @@
+# Copy to wrangler.toml for `wrangler deploy`. Do not commit the real one.
+name = "brooskie"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Public values only. These two are NOT secret.
+DISCORD_APP_ID = "1557791312068218918"
+DISCORD_PUBLIC_KEY = "your-64-hex-public-key"
+
+# Secrets are never written here. Set them with:
+#   npx wrangler secret put DISCORD_BOT_TOKEN
+#   npx wrangler secret put REGISTER_KEY
